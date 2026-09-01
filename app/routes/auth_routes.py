@@ -2,7 +2,7 @@ from flask import Blueprint, redirect, request, session, url_for, render_templat
 from urllib.parse import urlencode
 import requests as http_requests
 
-from models import Student, Professor
+from models import Student, Professor, db
 from auth import audit_log
 from helpers import create_or_get_student
 
@@ -101,7 +101,7 @@ def cas_callback():
     eduPersonAffiliation = auth.find('cas:eduPersonAffiliation', ns)
     mail = auth.find('cas:mail', ns)
 
-    schGrAcPersonID = schGrAcPersonID.text if schGrAcPersonID is not None else None
+    schGrAcPersonID = schGrAcPersonID.text[-5:] if schGrAcPersonID is not None else None
     displayName = displayName.text if displayName is not None else 'Unknown'
     affiliation = eduPersonAffiliation.text if eduPersonAffiliation is not None else ''
     email = mail.text if mail is not None else ''
@@ -123,14 +123,23 @@ def cas_callback():
         if created:
             audit_log('cas_first_login', new_value=f"New student {schGrAcPersonID} created")
 
-    elif 'faculty' in affiliation.lower() or 'staff' in affiliation.lower():
+    elif 'professor' in affiliation.lower() or 'faculty' in affiliation.lower() or 'tutor' in affiliation.lower():
         prof = Professor.query.filter_by(email=email).first()
-        if prof:
-            session['schGrAcPersonID'] = str(prof.prof_id)
-            session['role'] = 'professor'
-            session['name'] = displayName
-        else:
-            return "Professor not registered in system", 403
+        if not prof:
+            return "Professor not registered in system. Please contact the administrator.", 403
+
+        is_tutor = 'tutor' in affiliation.lower()
+        if is_tutor and prof.status != 'Εργαστηριακός Συνεργάτης':
+            old_status = prof.status
+            prof.status = 'Εργαστηριακός Συνεργάτης'
+            db.session.commit()
+            audit_log('professor_status_updated', old_value=old_status, new_value=prof.status,
+                       reason="CAS affiliation indicates tutor")
+
+        session['schGrAcPersonID'] = str(prof.prof_id)
+        session['role'] = 'professor'
+        session['name'] = displayName
+        session['email'] = email
     else:
         return "Unknown user affiliation", 403
 

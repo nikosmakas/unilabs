@@ -77,6 +77,20 @@ python app.py
 
 Open **http://localhost:5000/login** in your browser.
 
+## Authentication / CAS SSO
+
+In production (`AUTH_MODE=cas`), login is handled by the University's Central Authentication Service (CAS) via `/cas_callback` in `app/routes/auth_routes.py`. The CAS `serviceValidate` XML response is parsed with `xml.etree.ElementTree` to extract `schGrAcPersonID`, `displayName`, `eduPersonAffiliation`, and `mail`.
+
+Key parsing/mapping rules enforced by the current implementation:
+
+- **A.M. (Student ID) extraction**: the raw `schGrAcPersonID` value returned by CAS is often prefixed (e.g. `int_13628`). Only the **last 5 characters** are kept as the pure numeric A.M.: `schGrAcPersonID.text[-5:]`.
+- **Affiliation → Role mapping**:
+  - `student` in `eduPersonAffiliation` → the user is logged in (or provisioned via `create_or_get_student`) as a **Student**.
+  - `professor`, `faculty`, or `tutor` in `eduPersonAffiliation` → the user is looked up as an existing **Professor** by email. Professors/tutors are **never auto-provisioned**; an Administrator must have already created the record from the Admin Dashboard.
+  - Any other/unknown affiliation → login is rejected with `403 Unknown user affiliation`.
+- **Tutor status mapping**: if the affiliation specifically contains `tutor`, the matched professor's `status` (academic title) field is updated in-place to `'Εργαστηριακός Συνεργάτης'` and committed - no new row is created.
+- **Unregistered professor rejection**: if no matching `Professor` row exists for the CAS `mail`, the login is rejected with `403 Professor not registered in system. Please contact the administrator.` This is a deliberate security boundary - professor/tutor rights are never granted implicitly through SSO alone.
+
 ## Development Mode
 
 Set `AUTH_MODE=dev` in your environment (or `.env` file) to enable local authentication without CAS.

@@ -54,9 +54,15 @@ You'll see a development login page with available test users.
 ### Production Mode Flow
 
 1. **Login Page**: Redirects to CAS authentication
-2. **CAS Authentication**: Real university authentication
-3. **Session Creation**: Creates session with real user data
-4. **Authorization**: Same authorization system
+2. **CAS Authentication**: Real university authentication; the CAS `serviceValidate` XML is parsed in `auth_routes.py`
+3. **A.M. Extraction**: `schGrAcPersonID` is sliced to its last 5 characters (`schGrAcPersonID.text[-5:]`) to strip prefixes such as `int_13628` → `13628`
+4. **Affiliation Mapping**:
+   - `student` → student is logged in / auto-provisioned via `create_or_get_student`
+   - `professor` / `faculty` / `tutor` → an existing `Professor` row is looked up by email; **no auto-provisioning occurs**. If the affiliation contains `tutor`, the professor's `status` is updated to `'Εργαστηριακός Συνεργάτης'`
+   - unregistered professor/tutor → rejected with `403 Professor not registered in system. Please contact the administrator.`
+   - unknown affiliation → rejected with `403 Unknown user affiliation`
+5. **Session Creation**: Creates session with real user data
+6. **Authorization**: Same authorization system
 
 ## 🧪 Testing Authorization
 

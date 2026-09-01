@@ -131,6 +131,7 @@ Using database transactions ensures that:
 ### Authorization Errors
 - **401 Unauthorized**: User not authenticated
 - **403 Forbidden**: User authenticated but lacks permission
+- **403 Forbidden (CAS professor rejection)**: A CAS-authenticated `professor`/`faculty`/`tutor` affiliation with no matching `Professor` row in the database is rejected with "Professor not registered in system. Please contact the administrator." Professors and tutors are never auto-provisioned via SSO; only an Administrator can create them from the Admin Dashboard.
 - **404 Not Found**: Resource doesn't exist
 
 ### Business Logic Errors
