@@ -330,6 +330,19 @@ body.bg-dark .form-control {
     color: #e9ecef;
 }
 
+body.bg-dark .form-select:focus,
+body.bg-dark .form-control:focus {
+    background-color: #3a3f44;
+    border-color: #6c757d;
+    color: #e9ecef;
+}
+
+body.bg-dark .form-control::placeholder,
+body.bg-dark .form-select::placeholder {
+    color: #adb5bd;
+    opacity: 1;
+}
+
 body.bg-dark .modal-content {
     background-color: #2d3238;
     color: #e9ecef;

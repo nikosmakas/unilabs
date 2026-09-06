@@ -357,7 +357,7 @@
             if (profData.success && profData.data.length > 0) {
                 let html = '';
                 profData.data.forEach(prof => {
-                    html += `<h6>${prof.name}</h6><p class="text-muted mb-2">${prof.status}</p><p class="mb-1"><i class="fas fa-door-open me-2"></i>${prof.office}</p><p class="mb-1"><i class="fas fa-phone me-2"></i>${prof.tel}</p><p class="mb-0"><i class="fas fa-envelope me-2"></i><a href="mailto:${prof.email}">${prof.email}</a></p>`;
+                    html += `<div class="card mb-3"><div class="card-body"><h6>${prof.name}</h6><p class="text-muted mb-2">${prof.status}</p><p class="mb-1"><i class="fas fa-door-open me-2"></i>${prof.office}</p><p class="mb-1"><i class="fas fa-phone me-2"></i>${prof.tel}</p><p class="mb-0"><i class="fas fa-envelope me-2"></i><a href="mailto:${prof.email}">${prof.email}</a></p></div></div>`;
                 });
                 document.getElementById('professorDetails').innerHTML = html;
                 document.getElementById('professorInfo').classList.remove('d-none');
