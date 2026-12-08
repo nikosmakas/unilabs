@@ -3,7 +3,7 @@ import functools
 import os
 from flask import session, abort, request, flash, redirect, url_for
 from models import db, Student, Professor, RelGroupStudent, LabGroup, CourseLab, RelLabStudent, RelLabGroup, StudentMissesPerGroup, Coursename, RelCourseLab
-from sqlalchemy import and_
+from sqlalchemy import and_, text
 import logging
 from datetime import datetime
 
@@ -285,6 +285,33 @@ def check_existing_enrollment(student_am, lab_id, group_id, academic_year):
 # MAIN REGISTRATION FUNCTIONS
 # =============================================================================
 
+def _reserve_group_seat(student_am, group_id, lab_id):
+    """
+    Ατομική κράτηση θέσης σε τμήμα (έλεγχος χωρητικότητας + INSERT σε ένα statement).
+
+    Η SQLite κλειδώνει τη βάση για εγγραφή από την αρχή ενός statement που γράφει,
+    άρα δύο ταυτόχρονα αιτήματα σειριοποιούνται και το δεύτερο βλέπει το νέο πλήθος.
+
+    Returns: bool - True αν η θέση δεσμεύτηκε, False αν το τμήμα είναι γεμάτο.
+    """
+    lab = CourseLab.query.get(lab_id)
+    if not lab:
+        return False
+
+    result = db.session.execute(
+        text("""
+            INSERT INTO rel_group_student (am, group_id, group_reg_daymonth, group_reg_year)
+            SELECT :am, :gid, :dm, :yr
+             WHERE (SELECT COUNT(*) FROM rel_group_student WHERE group_id = :gid) < :max_users
+        """),
+        {
+            'am': int(student_am), 'gid': group_id,
+            'dm': f"{datetime.now().day}/{datetime.now().month}", 'yr': datetime.now().year,
+            'max_users': lab.maxusers,
+        }
+    )
+    return result.rowcount == 1
+
 def register_student_to_lab(student_am, lab_id, group_id):
     """
     Πλήρης εγγραφή φοιτητή σε εργαστήριο και τμήμα.
@@ -308,10 +335,19 @@ def register_student_to_lab(student_am, lab_id, group_id):
     try:
         if enrollment_type == 'same_group':
             return False, enrollment_msg, {'error_type': 'already_enrolled'}
-        
+
         if enrollment_type == 'different_group':
             return False, "Χρησιμοποιήστε την αλλαγή τμήματος", {'error_type': 'use_change_group'}
-        
+
+        # Ατομική κράτηση θέσης: ο έλεγχος χωρητικότητας και η εισαγωγή γίνονται
+        # σε ΕΝΑ statement, ώστε να μην υπάρχει κενό ανάμεσα στο COUNT και το INSERT.
+        # Αν δεν υπάρχει πια θέση, δεν εισάγεται γραμμή και η συναλλαγή ακυρώνεται.
+        if not _reserve_group_seat(student_am, group_id, lab_id):
+            db.session.rollback()
+            return False, "Το τμήμα δεν έχει ανοιχτές θέσεις", {
+                'error_type': 'group_full', 'occupancy': check_group_capacity(group_id, lab_id)[2]
+            }
+
         if enrollment_type == 'failed':
             lab_enrollment = RelLabStudent.query.filter_by(am=student_am, lab_id=lab_id).first()
             old_failures = lab_enrollment.misses if hasattr(lab_enrollment, 'misses') else 0
@@ -345,16 +381,8 @@ def register_student_to_lab(student_am, lab_id, group_id):
                 reason="New lab registration"
             )
         
-        new_group_enrollment = RelGroupStudent(
-            am=student_am,
-            group_id=group_id,
-            group_reg_daymonth=f"{datetime.now().day}/{datetime.now().month}",
-            group_reg_year=datetime.now().year
-        )
-        db.session.add(new_group_enrollment)
-        
         db.session.commit()
-        
+
         audit_log(
             'group_enrollment_created',
             new_value=f"Student {student_am} enrolled in group {group_id}",
@@ -396,12 +424,29 @@ def change_student_group(student_am, old_group_id, new_group_id, lab_id):
     logger.info(f"Changing group for student {student_am} from {old_group_id} to {new_group_id}")
     
     try:
-        existing_enrollment.group_id = new_group_id
-        existing_enrollment.group_reg_daymonth = f"{datetime.now().day}/{datetime.now().month}"
-        existing_enrollment.group_reg_year = datetime.now().year
-        
+        # Ατομική μετακίνηση: το UPDATE εκτελείται μόνο αν το νέο τμήμα έχει ακόμη θέση.
+        moved = db.session.execute(
+            text("""
+                UPDATE rel_group_student
+                   SET group_id = :new_gid, group_reg_daymonth = :dm, group_reg_year = :yr
+                 WHERE am = :am AND group_id = :old_gid
+                   AND (SELECT COUNT(*) FROM rel_group_student WHERE group_id = :new_gid) < :max_users
+            """),
+            {
+                'new_gid': new_group_id, 'old_gid': old_group_id, 'am': int(student_am),
+                'dm': f"{datetime.now().day}/{datetime.now().month}", 'yr': datetime.now().year,
+                'max_users': CourseLab.query.get(lab_id).maxusers,
+            }
+        ).rowcount
+
+        if moved != 1:
+            db.session.rollback()
+            return False, "Το τμήμα δεν έχει ανοιχτές θέσεις", {
+                'error_type': 'group_full', 'occupancy': check_group_capacity(new_group_id, lab_id)[2]
+            }
+
         db.session.commit()
-        
+
         audit_log(
             'group_changed',
             old_value=f"Group {old_group_id}",
